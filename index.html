@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>JK Games – Admin Dashboard</title>
+<!-- Firebase compat (CDN) -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<style>
+  :root {
+    --bg:#0f0b1d; --card:#17112d; --muted:#cfcbe6; --accent:#7c5cff; --border:rgba(255,255,255,.08);
+    --text:#fff; --chip:#ffffff14;
+  }
+  html, body {height:100%;}
+  body {
+    margin:0; background:linear-gradient(180deg,#0f0b1d 0,#140f29 40%,#0f0b1d 100%);
+    color:var(--text); font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Helvetica Neue,Arial,Apple Color Emoji,Segoe UI Emoji;
+  }
+  .wrap {display:flex; height:100%; overflow:hidden;}
+  .sidebar {
+    width:min(360px, 92vw); background:rgba(17,10,31,.92);
+    border-right:1px solid var(--border); display:flex; flex-direction:column; gap:12px;
+    padding:14px; box-sizing:border-box; overflow:auto; min-width:260px;
+  }
+  .main { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; }
+  .toolbar {
+    display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid var(--border);
+    position:sticky; top:0; background:rgba(17,10,31,.92); z-index:1;
+  }
+  .status {margin-left:auto; display:flex; gap:8px; flex-wrap:wrap;}
+  .badge {background:var(--accent); color:#fff; padding:2px 8px; border-radius:999px; font-size:12px;}
+  .muted {opacity:.75}
+  .panel {
+    display:grid; gap:8px; background:var(--card); padding:10px; border-radius:12px; border:1px solid var(--border);
+  }
+  label.small {font-size:12px; opacity:.85;}
+  input, select, button, textarea {
+    background:#ffffff12; color:#fff; border:1px solid #ffffff24; border-radius:10px; padding:8px 10px; outline:none;
+  }
+  input[type="number"] { text-align:right; width:130px; }
+  input::placeholder, textarea::placeholder { color:#ffffff80;}
+  button { cursor:pointer; font-weight:700; }
+  .btn { background:#7c5cff28; border:1px solid #7c5cff66;}
+  .btn.ghost { background:transparent; border-color:#ffffff2a;}
+  .btn.primary { background:#7c5cff; border-color:#7c5cff; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .col { display:flex; flex-direction:column; gap:6px; }
+  .list { flex:1 1 auto; min-height:0; overflow:auto; padding:12px; display:grid; gap:10px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  .card {
+    background:var(--card); border:1px solid var(--border); border-radius:14px; padding:12px; display:flex; flex-direction:column; gap:10px;
+  }
+  .card .top { display:flex; gap:8px; align-items:center; }
+  .chip { background:var(--chip); border:1px dashed var(--border); border-radius:10px; padding:2px 8px; font-size:12px; }
+  .grid { display:grid; gap:6px; grid-template-columns: 1fr auto auto auto; }
+  .grid .num { width:120px; }
+  .emojis { display:flex; gap:6px; flex-wrap:wrap; font-size:18px;}
+  .emoji-chip { background:var(--chip); border:1px dashed var(--border); border-radius:10px; padding:2px 8px; font-size:12px;}
+  .power-row { display:grid; grid-template-columns: 1fr auto auto auto; gap:6px; align-items:center;}
+  .toast {
+    position:fixed; left:50%; transform:translateX(-50%); bottom:80px; padding:10px 14px;
+    background:rgba(0,0,0,.85); color:#fff; border-radius:10px; z-index:2147483647; box-shadow:0 10px 26px rgba(0,0,0,.5);
+  }
+  .danger { color:#ffb3b3; }
+  .ok { color:#a7ffb3; }
+  .divider { height:1px; background:var(--border); margin:6px 0; }
+  .sticky-bottom { position:sticky; bottom:0; background:rgba(17,10,31,.92); padding:8px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <aside class="sidebar">
+    <div class="panel">
+      <div class="row" style="justify-content:space-between;">
+        <strong>Firebase</strong>
+        <button id="cfgBtn" class="btn">Config einfügen</button>
+      </div>
+      <div class="row">
+        <input id="apiKey" placeholder="apiKey"/>
+        <input id="projectId" placeholder="projectId"/>
+      </div>
+      <div class="row">
+        <button id="initBtn" class="btn primary">Initialisieren</button>
+        <button id="signInBtn" class="btn">Login</button>
+        <button id="signOutBtn" class="btn ghost">Logout</button>
+      </div>
+      <div class="col">
+        <label class="small">Admin-E-Mail</label>
+        <input id="email" placeholder="z.B. julian@jk-games.dev" value="julian@jk-games.dev"/>
+        <label class="small">Passwort</label>
+        <input id="password" placeholder="••••••••" type="password" value="12345678"/>
+      </div>
+      <div class="divider"></div>
+      <div class="row">
+        <label class="small">Spieler-Collection</label>
+        <input id="coll" placeholder="z.B. users, players" value="users"/>
+      </div>
+      <div class="row">
+        <label class="small">Online-Feld (bool) oder LastSeen-Feld</label>
+        <input id="onlineField" placeholder="z.B. isOnline oder lastSeen"/>
+        <select id="onlineMode">
+          <option value="bool">isOnline (bool)</option>
+          <option value="lastSeen">lastSeen (Timestamp)</option>
+        </select>
+        <input id="onlineMinutes" type="number" class="num" value="5" title="Minuten für lastSeen"/>
+      </div>
+      <div class="divider"></div>
+      <strong>Feldnamen (optional - erkannt wenn leer)</strong>
+      <div class="row">
+        <input id="keyCurrent" placeholder="currentScore / score"/>
+        <input id="keyBest" placeholder="bestScore / highScore"/>
+      </div>
+      <div class="row">
+        <input id="keyBalance" placeholder="coins / balance"/>
+        <input id="keyPower" placeholder="powerUps / inventory.powerUps"/>
+      </div>
+      <div class="row sticky-bottom">
+        <small class="muted">Tipp: Wenn PowerUps verschachtelt sind, Pfad wie <code>inventory.powerUps</code> eintragen.</small>
+      </div>
+    </div>
+
+    <div class="panel">
+      <strong>Bulk-Aktionen (auf Auswahl / Filter)</strong>
+      <div class="row">
+        <button id="selectAll" class="btn ghost">Alle wählen</button>
+        <button id="selectNone" class="btn ghost">Auswahl leeren</button>
+        <select id="quickFilter">
+          <option value="all">Alle</option>
+          <option value="online">Nur Online</option>
+          <option value="registered">Angemeldet/UID vorhanden</option>
+        </select>
+      </div>
+      <div class="row">
+        <input id="bulkCoins" type="number" class="num" placeholder="+/- Coins" />
+        <button id="doCoins" class="btn">Coins addieren</button>
+      </div>
+      <div class="row">
+        <input id="bulkCur" type="number" class="num" placeholder="aktueller Score setzen"/>
+        <button id="doCur" class="btn">Aktuellen Score setzen</button>
+      </div>
+      <div class="row">
+        <input id="bulkBest" type="number" class="num" placeholder="BestScore setzen"/>
+        <button id="doBest" class="btn">BestScore setzen</button>
+      </div>
+      <div class="row">
+        <input id="bulkPowerName" placeholder="Power-Up Name"/>
+        <input id="bulkPowerCount" type="number" class="num" value="1"/>
+        <button id="doPowerAdd" class="btn">Power-Up +</button>
+        <button id="doPowerRemove" class="btn ghost">Power-Up –</button>
+      </div>
+      <div class="row">
+        <input id="bulkEmoji" placeholder="Emoji (z.B. 🚀)"/>
+        <button id="doEmoji" class="btn">Emoji setzen</button>
+      </div>
+    </div>
+  </aside>
+
+  <section class="main">
+    <div class="toolbar">
+      <input id="search" placeholder="Suchen (Name/ID/Inhalt)..." style="flex:1 1 auto; min-width:120px;"/>
+      <button id="refresh" class="btn">Reload</button>
+      <div class="status">
+        <span id="conn" class="badge">Init…</span>
+        <span id="auth" class="badge">nicht angemeldet</span>
+        <span id="count" class="badge">0 Spieler</span>
+      </div>
+    </div>
+    <div id="list" class="list"></div>
+  </section>
+</div>
+
+<div id="toast" class="toast" style="display:none"></div>
+
+<script>
+(function(){
+  'use strict';
+
+  // ---------- UTIL ----------
+  const $ = (sel,root=document)=>root.querySelector(sel);
+  const $$ = (sel,root=document)=>Array.from(root.querySelectorAll(sel));
+  const toastEl = $('#toast');
+  function toast(msg, ms=2000) {
+    toastEl.textContent = msg; toastEl.style.display='block';
+    clearTimeout(toastEl._t);
+    toastEl._t = setTimeout(()=> toastEl.style.display='none', ms);
+  }
+  function esc(s){ if(s==null) return ''; return String(s).replace(/[&<>\"']/g, c=>({"&":"&amp;","<":"&lt;"," >":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
+  function isEmojiLike(str){return typeof str==='string' && (/[\uD800-\uDBFF][\uDC00-\uDFFF]|\uFE0F|[\u2600-\u27BF]/.test(str));}
+
+  // Flexible config parser
+  function parseConfigFlexible(raw){
+    if(!raw) return null;
+    try{
+      let text = String(raw).trim();
+      text = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n\r]*/g, '');
+      const i=text.indexOf('{'), j=text.lastIndexOf('}');
+      if(i!==-1 && j!==-1 && j>i){
+        let obj=text.slice(i,j+1);
+        try { return JSON.parse(obj); } catch {}
+        obj=obj.replace(/'/g,'"').replace(/,\s*([}\]])/g,'$1').replace(/(\w+)\s*:/g,'"$1":');
+        try { return JSON.parse(obj); } catch {}
+      }
+      return JSON.parse(text);
+    }catch(e){ console.warn('parseConfigFlexible',e); return null; }
+  }
+
+  function getNested(obj, path){
+    if(!obj) return undefined;
+    const parts = path.split('.');
+    let cur = obj;
+    for(const p of parts){ if(cur==null) return undefined; cur = cur[p]; }
+    return cur;
+  }
+  function setNestedPatch(path, val) {
+    const patch={}; patch[path]=val; return patch; // Firestore supports dotted field paths in update/set merge
+  }
+
+  // Keys detection
+  const CURRENT_SCORE_KEYS = ['currentScore','liveScore','sessionScore','currScore','score'];
+  const BEST_SCORE_KEYS    = ['bestScore','highScore','topScore','personalBest'];
+  const BALANCE_KEYS       = ['coins','balance','money','cash','gems','wallet','bank'];
+  const POWER_KEYS         = ['powerUps','powerups','boosters','upgrades','inventory','items','perks','abilities'];
+
+  function firstKey(obj, keys){ if(!obj) return null; for(const k of keys) if(Object.prototype.hasOwnProperty.call(obj,k)) return k; return null; }
+  function detectKeys(data, overrides){
+    const curKey = overrides.cur || firstKey(data, CURRENT_SCORE_KEYS) || 'score';
+    const bestKey= overrides.best|| firstKey(data, BEST_SCORE_KEYS)    || 'bestScore';
+    const balKey = overrides.bal || firstKey(data, BALANCE_KEYS)       || 'coins';
+    let powerKey= overrides.power|| firstKey(data, POWER_KEYS)         || 'powerUps';
+    // try nested default if absent
+    if(!Object.prototype.hasOwnProperty.call(data, powerKey)){
+      if(data.inventory && data.inventory.powerUps!=null) powerKey='inventory.powerUps';
+      else if(data.profile && data.profile.powerUps!=null) powerKey='profile.powerUps';
+    }
+    return { curKey, bestKey, balKey, powerKey };
+  }
+
+  function readPower(raw){
+    if(!raw) return { map:{}, fmt:'object' };
+    if(Array.isArray(raw)){
+      if(raw.length && typeof raw[0]==='object' && raw[0]!==null){
+        const map={}; for(const it of raw){ const n=String(it.name||it.id||it.type||'').trim(); const c=Number(it.count||it.qty||1)||1; if(!n) continue; map[n]=(map[n]||0)+c; }
+        return { map, fmt:'arrayObjects' };
+      } else {
+        const map={}; for(const s of raw){ const n=String(s||'').trim(); if(!n) continue; map[n]=(map[n]||0)+1; }
+        return { map, fmt:'arrayStrings' };
+      }
+    }
+    if(typeof raw==='object'){ const map={}; for(const [k,v] of Object.entries(raw)){ map[k]=Number(v)||0; } return { map, fmt:'object' }; }
+    return { map:{}, fmt:'object' };
+  }
+  function writePower(fmt, map){
+    if(fmt==='object') return map;
+    if(fmt==='arrayStrings'){ const arr=[]; for(const [n,c] of Object.entries(map)){ for(let i=0;i<Math.max(0, Number(c)||0); i++) arr.push(n); } return arr; }
+    if(fmt==='arrayObjects'){ const arr=[]; for(const [n,c] of Object.entries(map)){ arr.push({ name:n, count:Math.max(0,Number(c)||0) }); } return arr; }
+    return map;
+  }
+
+  // ---------- STATE ----------
+  let db=null, stop=null;
+  let docs=[];
+  let filter='';
+  let overrides={cur:null,best:null,bal:null,power:null};
+  let coll='users';
+  let onlineField='';
+  let onlineMode='bool';
+  let onlineMinutes=5;
+  let cfgFull=null; // gesamte Firebase-Konfiguration
+
+  // ---------- INIT UI ----------
+  const conn=$('#conn'), auth=$('#auth'), count=$('#count'), list=$('#list');
+  const cfgBtn=$('#cfgBtn'), initBtn=$('#initBtn'), signInBtn=$('#signInBtn'), signOutBtn=$('#signOutBtn');
+  const apiKey=$('#apiKey'), projectId=$('#projectId');
+  const email=$('#email'), password=$('#password');
+  const collInp=$('#coll');
+  const onlineFieldInp=$('#onlineField'), onlineModeSel=$('#onlineMode'), onlineMinInp=$('#onlineMinutes');
+  const keyCur=$('#keyCurrent'), keyBest=$('#keyBest'), keyBal=$('#keyBalance'), keyPower=$('#keyPower');
+  const search=$('#search'), refresh=$('#refresh');
+  const selectAll=$('#selectAll'), selectNone=$('#selectNone'), quickFilter=$('#quickFilter');
+  const bulkCoins=$('#bulkCoins'), doCoins=$('#doCoins');
+  const bulkCur=$('#bulkCur'), doCur=$('#doCur');
+  const bulkBest=$('#bulkBest'), doBest=$('#doBest');
+  const bulkPowerName=$('#bulkPowerName'), bulkPowerCount=$('#bulkPowerCount'), doPowerAdd=$('#doPowerAdd'), doPowerRemove=$('#doPowerRemove');
+  const bulkEmoji=$('#bulkEmoji'), doEmoji=$('#doEmoji');
+
+  function loadSaved(){
+    try{
+      const saved = JSON.parse(localStorage.getItem('__jk_admin_cfg__')||'{}');
+      if(saved.apiKey) apiKey.value = saved.apiKey;
+      if(saved.projectId) projectId.value = saved.projectId;
+      if(saved.coll) collInp.value = saved.coll;
+      if(saved.onlineField) onlineFieldInp.value = saved.onlineField;
+      if(saved.onlineMode) onlineModeSel.value = saved.onlineMode;
+      if(saved.onlineMinutes!=null) onlineMinInp.value = saved.onlineMinutes;
+      if(saved.keyCur) keyCur.value = saved.keyCur;
+      if(saved.keyBest) keyBest.value = saved.keyBest;
+      if(saved.keyBal) keyBal.value = saved.keyBal;
+      if(saved.keyPower) keyPower.value = saved.keyPower;
+      if(saved.email) email.value = saved.email;
+      if(saved.cfgFull) cfgFull = saved.cfgFull;
+    }catch{}
+  }
+  function saveCfg(){
+    const saved = {
+      apiKey: apiKey.value.trim(), projectId: projectId.value.trim(),
+      coll: collInp.value.trim(),
+      onlineField: onlineFieldInp.value.trim(), onlineMode: onlineModeSel.value, onlineMinutes: Number(onlineMinInp.value)||5,
+      keyCur: keyCur.value.trim(), keyBest: keyBest.value.trim(), keyBal: keyBal.value.trim(), keyPower: keyPower.value.trim(),
+      email: email.value.trim(),
+      cfgFull
+    };
+    localStorage.setItem('__jk_admin_cfg__', JSON.stringify(saved));
+  }
+
+  cfgBtn.addEventListener('click', ()=>{
+    const raw = prompt('Füge deine Firebase SDK-Config ein (JSON ODER JS-Snippet mit const firebaseConfig = {...})','');
+    const cfg = parseConfigFlexible(raw);
+    if(!cfg || !cfg.apiKey || !cfg.projectId){ alert('❌ Ungültig. apiKey und projectId notwendig.'); return; }
+    cfgFull = cfg; // ganze Config merken (authDomain, storageBucket, measurementId…)
+    apiKey.value = cfg.apiKey||'';
+    projectId.value = cfg.projectId||'';
+    saveCfg();
+    toast('✅ Config übernommen (oben Initialisieren)');
+  });
+
+  initBtn.addEventListener('click', async ()=>{
+    // Verwende die volle Config, wenn vorhanden – sonst Minimal-Konfig aus den Feldern.
+    const cfg = cfgFull || {
+      apiKey: apiKey.value.trim(),
+      projectId: projectId.value.trim(),
+      authDomain: projectId.value ? (projectId.value + '.firebaseapp.com') : undefined,
+      storageBucket: projectId.value ? (projectId.value + '.appspot.com') : undefined
+    };
+    if(!cfg.apiKey || !cfg.projectId){ toast('apiKey & projectId eintragen'); return; }
+
+    try {
+      if (firebase.apps && firebase.apps.length>0) {
+        // sauber neu initialisieren (falls Config geändert wurde)
+        await firebase.app().delete().catch(()=>{});
+      }
+      firebase.initializeApp(cfg);
+      db = firebase.firestore();
+      conn.textContent = 'verbunden';
+      toast('✅ Firebase initialisiert');
+      saveCfg();
+      beginAuthWatch();
+      startListen();
+    } catch(e) {
+      console.error(e); conn.textContent='Fehler'; toast('❌ Init fehlgeschlagen');
+    }
+  });
+
+  function beginAuthWatch(){
+    try{
+      firebase.auth().onAuthStateChanged(u=>{
+        auth.textContent = u ? ('angemeldet: ' + (u.email||u.uid)) : 'nicht angemeldet';
+      });
+    }catch(e){ console.warn('auth watch', e); }
+  }
+
+  signInBtn.addEventListener('click', async ()=>{
+    saveCfg();
+    try{
+      await firebase.auth().signInWithEmailAndPassword(email.value.trim(), password.value);
+      toast('✅ Login OK');
+    }catch(e){
+      console.error(e);
+      toast('❌ Login: ' + (e.code||'unknown'));
+      if(e.code==='auth/user-not-found'){
+        if(confirm('User nicht gefunden. Jetzt anlegen?')){
+          try{
+            await firebase.auth().createUserWithEmailAndPassword(email.value.trim(), password.value);
+            await firebase.auth().signInWithEmailAndPassword(email.value.trim(), password.value);
+            toast('✅ User angelegt & eingeloggt');
+          }catch(ce){ console.error(ce); toast('❌ Anlegen: '+(ce.code||'unknown')); }
+        }
+      }
+    }
+  });
+  signOutBtn.addEventListener('click', async ()=>{
+    try{ await firebase.auth().signOut(); toast('🔒 Logout'); }catch(e){ console.error(e); toast('❌ Logout-Fehler');}
+  });
+
+  [collInp, onlineFieldInp, onlineModeSel, onlineMinInp, keyCur, keyBest, keyBal, keyPower, email].forEach(el=>{
+    el.addEventListener('change', ()=>{ saveCfg(); if(el===collInp) startListen(); });
+  });
+
+  search.addEventListener('input', ()=>{ filter = String(search.value||'').trim().toLowerCase(); render(); });
+  refresh.addEventListener('click', ()=> startListen());
+
+  selectAll.addEventListener('click', ()=> { $$('.card input.sel').forEach(cb=>cb.checked=true); });
+  selectNone.addEventListener('click', ()=> { $$('.card input.sel').forEach(cb=>cb.checked=false); });
+
+  function selectedIds(){ return $$('.card input.sel:checked').map(cb=>cb.dataset.id); }
+
+  function currentCfgFromUI(){
+    coll = collInp.value.trim() || 'users';
+    onlineField = onlineFieldInp.value.trim();
+    onlineMode = onlineModeSel.value;
+    onlineMinutes = Number(onlineMinInp.value)||5;
+    overrides = {
+      cur: keyCur.value.trim() || null,
+      best: keyBest.value.trim() || null,
+      bal: keyBal.value.trim() || null,
+      power: keyPower.value.trim() || null,
+    };
+  }
+
+  // ---------- LISTEN / RENDER ----------
+  function startListen(){
+    currentCfgFromUI();
+    if(!db){ toast('Init zuerst ausführen'); return; }
+    if(stop) stop();
+    try{
+      stop = db.collection(coll).onSnapshot(snap=>{
+        docs = snap.docs || [];
+        count.textContent = (docs.length||0) + ' Spieler';
+        render();
+      }, err=>{
+        console.error(err); toast('❌ Listener: '+(err.code||'unknown'));
+      });
+    }catch(e){ console.error(e); toast('❌ Snap-Start fehlgeschlagen');}
+  }
+
+  function matchesOnline(d){
+    const data = d.data();
+    if(!onlineField) return true;
+    const val = getNested(data, onlineField) ?? data[onlineField];
+    if(onlineMode==='bool'){
+      return !!val;
+    } else {
+      // lastSeen (Timestamp or millis)
+      let ms = 0;
+      if(val && typeof val.toMillis==='function') ms = val.toMillis();
+      else if(typeof val==='number') ms = val;
+      const minutes = onlineMinutes || 5;
+      const limit = Date.now() - minutes*60*1000;
+      return ms>=limit;
+    }
+  }
+  function matchesRegistered(d){
+    const data=d.data();
+    return !!(data && (data.uid || data.email || data.createdAt));
+  }
+
+  function render(){
+    currentCfgFromUI();
+    list.innerHTML='';
+    const f = filter;
+
+    let items = docs.map(d=>({ id:d.id, data:d.data() }));
+    if(f){
+      items = items.filter(({id,data}) => ( (id+' '+JSON.stringify(data)).toLowerCase().includes(f) ));
+    }
+    const mode = $('#quickFilter').value;
+    if(mode==='online') items = items.filter(({id,data},i)=> matchesOnline({id, data:()=>data}));
+    if(mode==='registered') items = items.filter(({id,data})=> !!(data.uid));
+
+    items.sort((a,b)=> String(a.id).localeCompare(String(b.id)));
+
+    for(const {id,data} of items){
+      const keys = detectKeys(data, overrides);
+      const curVal = Number(data[keys.curKey] ?? 0);
+      const bestVal= Number(data[keys.bestKey] ?? 0);
+      const balVal = Number(data[keys.balKey] ?? 0);
+      const pRaw = keys.powerKey.includes('.') ? getNested(data, keys.powerKey) : data[keys.powerKey];
+      const { map: power, fmt } = readPower(pRaw);
+
+      const card = document.createElement('div'); card.className='card';
+      card.innerHTML = `
+        <div class="top">
+          <input class="sel" type="checkbox" data-id="${esc(id)}" title="für Bulk wählen"/>
+          <strong>${esc(id)}</strong>
+          <span class="chip">${esc(data.uid||'-')}</span>
+          <span class="chip">ownerUid: ${esc(data.ownerUid||'-')}</span>
+          ${ matchesOnline({id,data:()=>data}) ? '<span class="chip ok">online</span>' : ''}
+        </div>
+        <div class="grid">
+          <label class="small">Aktueller Score <span class="muted">(${esc(keys.curKey)})</span></label>
+          <input class="num cur" type="number" value="${String(curVal)}"/>
+          <button class="btn save-cur">Speichern</button>
+          <button class="btn ghost set-best">Best = Aktuell</button>
+
+          <label class="small">BestScore <span class="muted">(${esc(keys.bestKey)})</span></label>
+          <input class="num best" type="number" value="${String(bestVal)}"/>
+          <button class="btn save-best">Speichern</button>
+          <span></span>
+
+          <label class="small">Kontostand <span class="muted">(${esc(keys.balKey)})</span></label>
+          <input class="num bal" type="number" value="${String(balVal)}"/>
+          <button class="btn save-bal">Speichern</button>
+          <button class="btn ghost plus100">+100</button>
+        </div>
+        <div class="emojis"></div>
+        <div>
+          <div class="row" style="justify-content:space-between">
+            <strong>Power-Ups <span class="muted">(${esc(keys.powerKey)})</span></strong>
+            <span class="muted">Format: ${esc(fmt)}</span>
+          </div>
+          <div class="powers"></div>
+          <div class="row">
+            <input class="newPowerName" placeholder="Name"/>
+            <input class="num newPowerCount" type="number" value="1"/>
+            <button class="btn addPower">Hinzufügen</button>
+          </div>
+        </div>
+      `;
+
+      // Emojis
+      const emoContainer = $('.emojis', card);
+      const emojis = extractEmojisFromData(data);
+      if(emojis.length){
+        for(const e of emojis.slice(0,24)){
+          const s = document.createElement('span');
+          if(isEmojiLike(e)) s.textContent = e;
+          else { s.className='emoji-chip'; s.textContent = e; }
+          emoContainer.appendChild(s);
+        }
+      } else {
+        const s=document.createElement('span'); s.className='emoji-chip'; s.textContent='keine Emoji-Daten gefunden'; emoContainer.appendChild(s);
+      }
+      function extractEmojisFromData(d){
+        const flatKeys=['emoji','emojis','emojiSet','selectedEmojis','tiles','icons'];
+        for(const k of flatKeys){
+          const v = d[k];
+          if(!v) continue;
+          if(Array.isArray(v)) return v;
+          if(typeof v==='string') return v.split(/\s+|,/).filter(Boolean);
+        }
+        const roots=['profile','character','avatar','char'];
+        const leaves=['emoji','icon','face','emojis'];
+        for(const r of roots){
+          const obj=d[r];
+          if(!obj || typeof obj!=='object') continue;
+          for(const leaf of leaves){
+            const v=obj[leaf];
+            if(!v) continue;
+            if(Array.isArray(v)) return v;
+            if(typeof v==='string') return [v];
+          }
+        }
+        return [];
+      }
+
+      // Save helpers
+      function saveField(key, value){
+        const patch={}; patch[key]=value;
+        return firebase.firestore().collection(coll).doc(id).set(patch, { merge:true });
+      }
+      function saveNested(path, value){
+        const patch = setNestedPatch(path, value);
+        return firebase.firestore().collection(coll).doc(id).set(patch, { merge:true });
+      }
+
+      // Score / Balance
+      const iCur=$('.cur', card), iBest=$('.best', card), iBal=$('.bal', card);
+      $('.save-cur', card).addEventListener('click', async ()=>{ const v=Number(iCur.value)||0; try{ await saveField(keys.curKey, v); toast('✅ current'); }catch(e){ console.error(e); toast('❌ '+(e.code||'unknown'));} });
+      $('.save-best',card).addEventListener('click', async ()=>{ const v=Number(iBest.value)||0; try{ await saveField(keys.bestKey, v); toast('✅ best'); }catch(e){ console.error(e); toast('❌ '+(e.code||'unknown'));} });
+      $('.save-bal', card).addEventListener('click', async ()=>{ const v=Number(iBal.value)||0; try{ await saveField(keys.balKey, v); toast('✅ balance'); }catch(e){ console.error(e); toast('❌ '+(e.code||'unknown'));} });
+      $('.plus100', card).addEventListener('click', async ()=>{ const v=(Number(iBal.value)||0)+100; iBal.value=String(v); try{ await saveField(keys.balKey, v); toast('✅ +100'); }catch(e){ console.error(e); toast('❌ '+(e.code||'unknown'));} });
+      $('.set-best', card).addEventListener('click', async ()=>{ const v=Number(iCur.value)||0; iBest.value=String(v); try{ await saveField(keys.bestKey, v); toast('✅ best=cur'); }catch(e){ console.error(e); toast('❌ '+(e.code||'unknown'));} });
+      [iCur,iBest,iBal].forEach((inp, idx)=> inp.addEventListener('keydown', e=>{ if(e.key==='Enter'){ const v=Number(inp.value)||0; const key = idx===0?keys.curKey:idx===1?keys.bestKey:keys.balKey; saveField(key, v).then(()=>toast('✅ gespeichert')).catch(err=>{console.error(err); toast('❌ '+(err.code||'unknown'));}); }}));
+
+      // Power-Ups
+      const powersEl = $('.powers', card);
+      function renderPowers(){
+        powersEl.innerHTML='';
+        const names = Object.keys(power).sort((a,b)=>String(a||'').localeCompare(String(b||'')));
+        if(!names.length){ const d=document.createElement('div'); d.className='muted'; d.textContent='Keine Power-Ups'; powersEl.appendChild(d); }
+        for(const name of names){
+          const row=document.createElement('div'); row.className='power-row';
+          row.innerHTML=`
+            <label>${esc(name)}</label>
+            <input class="num" value="${String(Number(power[name]||0))}"/>
+            <button class="btn save">Speichern</button>
+            <button class="btn ghost minus">-</button>
+          `;
+          const inNum = $('input',row);
+          $('.save',row).addEventListener('click', async ()=>{ power[name]=Math.max(0, Number(inNum.value)||0); await persistPower(); });
+          $('.minus',row).addEventListener('click', async ()=>{ const v=Math.max(0,(Number(inNum.value)||0)-1); inNum.value=String(v); power[name]=v; await persistPower(); });
+          row.addEventListener('dblclick', async ()=>{ if(!confirm('"'+name+'" entfernen?')) return; delete power[name]; await persistPower(); renderPowers(); });
+          inNum.addEventListener('keydown', e=>{ if(e.key==='Enter'){ power[name]=Math.max(0, Number(inNum.value)||0); persistPower(); }});
+          powersEl.appendChild(row);
+        }
+      }
+      async function persistPower(){
+        try{
+          const out = writePower(fmt, power);
+          if(keys.powerKey.includes('.')) await saveNested(keys.powerKey, out);
+          else await saveField(keys.powerKey, out);
+          toast('✅ Power-Ups');
+        }catch(e){ console.error(e); toast('❌ '+(e.code||'unknown')); }
+      }
+      renderPowers();
+
+      // Add power
+      const iNewName=$('.newPowerName', card), iNewCount=$('.newPowerCount', card);
+      $('.addPower', card).addEventListener('click', async ()=>{ const n=String(iNewName.value||'').trim(); const c=Math.max(0, Number(iNewCount.value)||0); if(!n){ toast('Name fehlt'); return; } power[n]=(power[n]||0)+c; await persistPower(); iNewName.value=''; iNewCount.value='1'; renderPowers(); });
+
+      list.appendChild(card);
+    }
+  }
+
+  // ---------- BULK ----------
+  async function bulkWrite(updates){
+    const chunks=[];
+    for(let i=0;i<updates.length;i+=450) chunks.push(updates.slice(i,i+450));
+    for(const chunk of chunks){
+      const batch = firebase.firestore().batch();
+      for(const u of chunk){
+        const ref = firebase.firestore().collection(coll).doc(u.id);
+        if(u.merge){ batch.set(ref, u.data, { merge:true }); }
+        else { batch.update(ref, u.data); }
+      }
+      await batch.commit();
+    }
+  }
+
+  function collectTargets(){
+    const ids = $$('.card input.sel:checked').map(cb=>cb.dataset.id);
+    const mode = $('#quickFilter').value;
+    let items = docs.map(d=>({ id:d.id, data:d.data() }));
+    if(mode==='online') items = items.filter(({id,data})=> matchesOnline({id, data:()=>data}));
+    if(mode==='registered') items = items.filter(({id,data})=> !!data.uid);
+    if(ids.length) items = items.filter(it=> ids.includes(it.id));
+    return items;
+  }
+
+  $('#doCoins').addEventListener('click', async ()=>{
+    currentCfgFromUI();
+    const val = Number($('#bulkCoins').value);
+    if(!Number.isFinite(val)){ toast('Zahl eingeben'); return; }
+    const items = collectTargets();
+    const updates=[];
+    for(const {id,data} of items){
+      const { balKey } = detectKeys(data, overrides);
+      const cur = Number(data[balKey] ?? 0);
+      updates.push({ id, data: { [balKey]: cur + val }, merge:true });
+    }
+    try{ await bulkWrite(updates); toast('✅ Coins aktualisiert'); }catch(e){ console.error(e); toast('❌ '+(e.code||'unknown')); }
+  });
+
+  $('#doCur').addEventListener('click', async ()=>{
+    currentCfgFromUI();
+    const val = Number($('#bulkCur').value);
+    if(!Number.isFinite(val)){ toast('Zahl eingeben'); return; }
+    const items = collectTargets();
+    const updates=[];
+    for(const {id,data} of items){
+      const { curKey } = detectKeys(data, overrides);
+      updates.push({ id, data: { [curKey]: val }, merge:true });
+    }
+    try{ await bulkWrite(updates); toast('✅ Aktueller Score gesetzt'); }catch(e){ console.error(e); toast('❌ '+(e.code||'unknown')); }
+  });
+
+  $('#doBest').addEventListener('click', async ()=>{
+    currentCfgFromUI();
+    const val = Number($('#bulkBest').value);
+    if(!Number.isFinite(val)){ toast('Zahl eingeben'); return; }
+    const items = collectTargets();
+    const updates=[];
+    for(const {id,data} of items){
+      const { bestKey } = detectKeys(data, overrides);
+      updates.push({ id, data: { [bestKey]: val }, merge:true });
+    }
+    try{ await bulkWrite(updates); toast('✅ BestScore gesetzt'); }catch(e){ console.error(e); toast('❌ '+(e.code||'unknown')); }
+  });
+
+  $('#doPowerAdd').addEventListener('click', async ()=>{
+    currentCfgFromUI();
+    const name = String($('#bulkPowerName').value||'').trim();
+    const c = Math.max(0, Number($('#bulkPowerCount').value)||0);
+    if(!name){ toast('Power-Up Name fehlt'); return; }
+    const items = collectTargets();
+    const updates=[];
+    for(const {id,data} of items){
+      const { powerKey } = detectKeys(data, overrides);
+      const raw = powerKey.includes('.') ? getNested(data, powerKey) : data[powerKey];
+      const { map, fmt } = readPower(raw);
+      map[name] = (map[name]||0) + c;
+      const out = writePower(fmt, map);
+      updates.push({ id, data: setNestedPatch(powerKey, out), merge:true });
+    }
+    try{ await bulkWrite(updates); toast('✅ Power-Up hinzugefügt'); }catch(e){ console.error(e); toast('❌ '+(e.code||'unknown')); }
+  });
+
+  $('#doPowerRemove').addEventListener('click', async ()=>{
+    currentCfgFromUI();
+    const name = String($('#bulkPowerName').value||'').trim();
+    const c = Math.max(0, Number($('#bulkPowerCount').value)||0);
+    if(!name){ toast('Power-Up Name fehlt'); return; }
+    const items = collectTargets();
+    const updates=[];
+    for(const {id,data} of items){
+      const { powerKey } = detectKeys(data, overrides);
+      const raw = powerKey.includes('.') ? getNested(data, powerKey) : data[powerKey];
+      const { map, fmt } = readPower(raw);
+      map[name] = Math.max(0, (map[name]||0) - c);
+      const out = writePower(fmt, map);
+      updates.push({ id, data: setNestedPatch(powerKey, out), merge:true });
+    }
+    try{ await bulkWrite(updates); toast('✅ Power-Up entfernt'); }catch(e){ console.error(e); toast('❌ '+(e.code||'unknown')); }
+  });
+
+  $('#doEmoji').addEventListener('click', async ()=>{
+    currentCfgFromUI();
+    const val = String($('#bulkEmoji').value||'').trim();
+    if(!val){ toast('Emoji eingeben (z. B. 🚀)'); return; }
+    const items = collectTargets();
+    const updates=[];
+    for(const {id} of items){
+      updates.push({ id, data: { emoji: val }, merge:true });
+    }
+    try{ await bulkWrite(updates); toast('✅ Emoji gesetzt'); }catch(e){ console.error(e); toast('❌ '+(e.code||'unknown')); }
+  });
+
+  // Boot
+  loadSaved();
+  conn.textContent='bereit';
+
+})();
+</script>
+</body>
+</html>
